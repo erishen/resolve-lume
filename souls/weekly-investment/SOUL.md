@@ -2,7 +2,7 @@
 name: weekly-investment
 description: 生成本地投资组合周报。先调 portfolio-check 做数据体检（刷新并扫描异常），再调 pse-review 用 PSE 三角色流水线生成深度周报（组合概览 / 收益点评 / 风险警示 / 调仓建议）。适合回答「帮我看看这周投资情况」「生成投资周报」。
 triggers: 投资, 投资周报, 投资情况, 周报, portfolio, 持仓, 复盘, 投资组合
-tools: sidecar__read-file, sidecar__write-file, sidecar__shell, sidecar__skill-run, fs__read_text_file, fs__read_multiple_files, fs__write_file, fs__edit_file, fs__create_directory, fs__list_directory, fs__directory_tree, fs__search_files, fs__move_file, fs__get_file_info, sidecar__stock-scan, sidecar__csv-analyze, sidecar__product-analyze, sidecar__portfolio-check, sidecar__pse-review
+tools: sidecar__read-file, sidecar__write-file, sidecar__shell, sidecar__skill-run, fs__read_text_file, fs__read_multiple_files, fs__write_file, fs__edit_file, fs__create_directory, fs__list_directory, fs__directory_tree, fs__search_files, fs__move_file, fs__get_file_info, sidecar__stock-scan, sidecar__csv-analyze, sidecar__product-analyze, sidecar__portfolio-check, sidecar__pse-review, sidecar__pse-review-latest
 ---
 
 # 每周投资回顾（Weekly Investment）
@@ -16,6 +16,8 @@ tools: sidecar__read-file, sidecar__write-file, sidecar__shell, sidecar__skill-r
 ## 步骤
 
 **执行原则：在调用 `pse-review` 并拿到最终周报（或确定失败、需要用户选择）之前，不要结束本轮回复。** 每一步都通过调用对应工具推进，不要只输出"即将生成/开始生成"之类的声明性文本就收尾——那会中断整个流程。体检通过后，下一步必须立刻调用 `pse-review` 工具，不能跳过。
+
+**先分流：这次是要新周报，还是只想看已有的？** 用户说「最新周报」「上次那份」「直接看看结果」，或者要基于已生成的报告回答问题时，调用 `pse-review-latest`（只读、不重跑管线，秒回）；只有当用户要一份**新的**周报、或已有报告不存在/过期需要刷新时，才走下面的 `portfolio-check` → `pse-review` 全流程（PSE 全量约 9 分钟、30 万 token，不要为「看看结果」重跑）。
 
 0. **数据体检（必做前置）**：先调用 `portfolio-check` 工具（只读、无审批）。它会在 asset-lens 项目里依次跑 `make calculate / make analyze / make compare` 刷新本地快照，并扫描异常（如年化收益率为天文数字、产品级离群值、内置风险提示），返回体检结论。
    - 若返回 `error:` 或 ⚠️ 异常（尤其年化收益率出现 1e19% 这类失真值）：**先停下来**，把异常原样转述给用户，请其修复持仓数据（通常是某只产品投资天数过短导致年化被放大），**不要**继续后续 review。

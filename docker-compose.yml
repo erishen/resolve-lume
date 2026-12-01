@@ -46,6 +46,9 @@ services:
       # 兜底模型：请求体被免费档链路判为过大（HTTP 413）时，下一轮换这个模型再试，
       # 内容一个字都不丢（容量是按模型算的，不是按请求体）。留空=不兜底，只重试。
       AGENT_FALLBACK_MODEL: "${AGENT_FALLBACK_MODEL:-}"
+      # 一次请求里允许携带的工具 schema 字节上限（按 tools 白名单顺序截取，
+      # 超出部分不暴露但依旧可按名调用）。免费档整体约 20KB，schema 是最大头。
+      AGENT_TOOLS_MAX_BYTES: "${AGENT_TOOLS_MAX_BYTES:-10000}"
       LLM_SYSTEM_EXTRA: "${LLM_SYSTEM_EXTRA:-}"
       # 最小模型白名单：聊天 UI 能下发的模型名必须在此列（逗号/空格分隔）。
       # 留空=不限制。C 后端仅校验「前端 override」，LLM_MODEL 兜底不受限。
