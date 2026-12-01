@@ -174,3 +174,14 @@ if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
 else
   echo "[patch] 跳过：agent-httpd/src/agent/agent.c 不存在（先 make vendor）"
 fi
+
+# ---- 14) agent-httpd: 工具 schema 总字节预算（AGENT_TOOLS_MAX_BYTES） ------
+# 免费档一次请求约 20KB，而工具 schema 每个 300-1500B：不设空白名单的任务
+# 会把 86 个 schema（约 42KB）一次塞进去，开场就超线。现在按调用方给的顺序
+# （soul 的 tools: 与 general 的优先级表）取，超出预算的不暴露、仍可按名调用。
+if [ -f "$ROOT/agent-httpd/src/agent/tools.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_tools_budget.py" \
+    "$ROOT/agent-httpd/src/agent/tools.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/tools.c 不存在（先 make vendor）"
+fi

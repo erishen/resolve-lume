@@ -572,6 +572,31 @@ function parseSoulFrontmatter(text) {
   return { data, body: text.slice(m[0].length) }
 }
 
+// Tool priority for the unscoped "general" task. There is no allow-list here on
+// purpose (the user did not pin a task), but "no filter" used to mean "all 86
+// registered schemas, ~42KB", which is already past what the free-tier gateway
+// accepts per request — every general turn was a 413 (2026-12-01). Order is
+// priority: agent-httpd emits schemas in this order and stops at its byte
+// budget (AGENT_TOOLS_MAX_BYTES), so the tools that actually get used survive
+// and the long tail simply is not advertised. Everything stays registered and
+// callable by name.
+const GENERAL_TOOLS = [
+  // core: run something, read/write something
+  'sidecar__read-file', 'sidecar__write-file', 'sidecar__shell', 'sidecar__skill-run',
+  // the business tools this deployment is actually driven by
+  'sidecar__portfolio-check', 'sidecar__pse-review', 'sidecar__pse-review-latest',
+  'sidecar__stock-scan', 'sidecar__csv-analyze', 'sidecar__product-analyze',
+  // file work over the fs bridge
+  'fs__read_text_file', 'fs__list_directory', 'fs__search_files', 'fs__edit_file',
+  // publishing / browsing / housekeeping
+  'sidecar__article-write', 'sidecar__browser-open', 'sidecar__capabilities',
+  'sidecar__make', 'fetch__fetch_url',
+  // version control + diagnostics, if the budget still has room
+  'git__git_status', 'git__git_diff', 'git__git_log',
+  'sidecar__system-info', 'sidecar__analyze-dir', 'sidecar__dev-stats',
+  'think__sequentialthinking',
+]
+
 // Build the task catalog fresh from disk. Cheap (a handful of small files) and
 // keeps the catalog in sync with SOULS_DIR without a restart when a soul is
 // added or edited.
@@ -582,7 +607,7 @@ function buildTasks() {
       name: taskCopy('general').name,
       description: taskCopy('general').description,
       triggers: '',
-      includeTools: [],
+      includeTools: GENERAL_TOOLS,
       systemPrompt: '',
     },
   ]
@@ -736,6 +761,15 @@ function taskForChat(body) {
   })
   if (task && source === 'auto') console.log(`[sidecar] task auto-match -> ${task.id}`)
   if (task && source === 'continuation') console.log(`[sidecar] task continuation -> ${task.id}`)
+  // Deployment policy: an unmatched message still runs under `general`. Leaving
+  // it undefined used to drop the tool allow-list, and "no allow-list" ships
+  // every registered schema in one request (54 schemas / ~20KB) — already past
+  // the gateway's limit before the turn starts (2026-12-01, HTTP 413). `general`
+  // means the same "no task pinned", just with a scoped, priority-ordered list.
+  if (!task) {
+    const general = buildTasks().find((t) => t && t.id === 'general')
+    if (general) return general
+  }
   return task
 }
 
