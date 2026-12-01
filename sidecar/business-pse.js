@@ -5,8 +5,10 @@
 // interview-questions, crm-task, hot-news, hot-news-fetch, hot-news-topics,
 // hot-news-check, hot-news-publish.
 const fsp = require('fs/promises')
+const os = require('os')
 const path = require('path')
 const H = require('./business-helpers')
+const { sanitizeToolText } = require('./devstats-digest')
 
 // ---- pse-review: full autogen-pse weekly review ----
 // 1) prepare.py regenerates output/portfolio_review_prompt.md (≤180s);
@@ -17,7 +19,24 @@ const H = require('./business-helpers')
 const PREPARE_TIMEOUT_MS = 180_000
 const RUN_TIMEOUT_MS = 1_800_000
 const RUN_MAX_OUTPUT = 4 << 20 // match execFile maxBuffer so the marker survives
+// 内联进模型上下文的报告正文上限（字符）。整份 20KB 周报塞进下一轮请求体会让
+// 免费档网关回 413；4500 字符已覆盖结论/关键发现/建议操作，剩余部分按需分页读。
+const REVIEW_INLINE_CHARS = 4500
 const REVIEW_SAVED_RE = /Review 已保存 →\s*(\S+)/
+// run.py 在降级/空 trace 时只打印警告且不写文件；这种结果必须带 error: 前缀，
+// 否则 server.js 的 expensive-call 缓存会把它当成功结果缓存 20 分钟，
+// 用户明确要求「再试一次」时反而被 replay 挡住（2026-11-29 实况）。
+function pseFailureDetail(stdout) {
+  const lines = String(stdout || '').split(/\r?\n/)
+  const reason = lines.filter((l) =>
+    /未能从 trace 提取|团队运行异常降级|upstream_exhausted|Traceback/.test(l),
+  )
+  // traceback 里有本机绝对路径（含用户名），进 LLM 上下文前按家目录脱敏。
+  return sanitizeToolText(
+    (reason.length ? reason : lines.slice(-15)).join('\n').trim(),
+    os.homedir(),
+  )
+}
 
 // Operator safety switch, same contract as the weekly-investment skill script:
 // the paid DeepSeek route must be enabled explicitly in autogen-pse/.env
@@ -89,6 +108,26 @@ const CRM_TASKS = {
 const HOT_NEWS_SOURCES = ['weibo', 'kr36', 'sspai', 'qbitai', 'infoq']
 const HOT_NEWS_PLATFORMS = ['xiaohongshu', 'zhihu', 'toutiao']
 
+// 把周报变成「能安全进模型上下文」的载荷：内联首段（结论/关键发现/建议操作都在里面）
+// + 落盘路径 + 分页指引。2026-12-01 事故：旧实现把整份 20KB 周报塞给模型（或让模型
+// 用 read-file 取回全文），下一轮请求体被撑爆，免费档网关回 HTTP 413，周报落在盘上
+// 而用户什么都看不到。任何远超 6000 字符的载荷都会在同一条链路上失效，所以在源头
+// 就只给这么多，剩下的按需分页读。
+function reviewPayload(absPath, review) {
+  const inlineBody = H.truncate(String(review || ''), REVIEW_INLINE_CHARS)
+  const full = String(review || '').trim().length
+  const inline = inlineBody.trim().length
+  const truncated = full > inline
+  const note = `> PSE review 已保存：${absPath}\n` +
+    '> 下面正文即报告开头（最终结论／关键发现／建议操作都在其中），直接基于它作答，不要凭记忆编数字。\n\n'
+  const tail = truncated
+    ? `\n\n…（正文已截断：以上为报告前 ${inline} 字符，完整 ${full} 字符在 ${absPath}。` +
+      '用户追问正文没覆盖的细节时，用 read-file 带 offset/limit 分页读取，' +
+      '**禁止整份读取**：整份会撑爆免费档网关（HTTP 413），那一轮答复会直接丢失。）\n'
+    : ''
+  return H.truncate(note + inlineBody + tail, H.MAX_OUTPUT)
+}
+
 module.exports = {
   'pse-review': async function pseReview(args) {
     let autogenPse
@@ -140,16 +179,17 @@ module.exports = {
       try {
         const review = await fsp.readFile(m[1], { encoding: 'utf8' })
         const absOrig = path.isAbsolute(m[1]) ? m[1] : path.resolve(m[1])
-        const note =
-          `> PSE review 已保存：${absOrig}\n` +
-          `> 后续追问：用户就本报告追问细节时，若上下文已无报告全文，` +
-          `先用 read-file 读取上面的路径取回全文再回答，禁止凭记忆编造数字。\n\n`
-        return H.truncate(note + review, H.MAX_OUTPUT)
+        return reviewPayload(absOrig, review)
       } catch {
         // fall through to stdout
       }
     }
-    return H.truncate(run.stdout || '(no output)', H.MAX_OUTPUT)
+    const detail = pseFailureDetail(run.stdout)
+    return H.truncate(
+      `error: pse-review 未产出周报（run.py 未打印 Review 已保存 标记；结果不会被缓存，可重试）\n` +
+        `${detail || '(no output)'}\n`,
+      H.MAX_OUTPUT,
+    )
   },
 
   'pse-review-latest': async function pseReviewLatest() {
@@ -185,7 +225,7 @@ module.exports = {
       )
     }
     const content = await fsp.readFile(best.path, { encoding: 'utf8' })
-    return H.truncate(`> 最近周报：${best.path}\n\n${content}`, H.MAX_OUTPUT)
+    return reviewPayload(best.path, content)
   },
 
   // ---- article-write: crewai-pse three-agent article pipeline ----
@@ -637,11 +677,16 @@ module.exports = {
     if (outputContent) {
       result.push('--- 生成内容（已完整读取，无需再调用 fs:read_text_file）---')
       result.push(outputContent)
-    } else {
-      result.push('> 流水线输出：')
-      result.push(stdout.slice(-1500))
+      return H.truncate(result.join('\n'), H.MAX_OUTPUT)
     }
-    return H.truncate(result.join('\n'), H.MAX_OUTPUT)
+    // 没有产物就是失败。旧实现返回「hot-news 完成 + 未找到输出文件」，
+    // 不带 error: 前缀，server.js 会把这次空跑当成功缓存 20 分钟
+    // （与 pse-review 同类问题），用户重试时被 replay 挡住。
+    return H.truncate(
+      `error: hot-news 未产出文章（未找到 hot_news_${platform}_${provider}*.md；结果不会被缓存，可重试）\n` +
+        `${stdout.slice(-1500)}\n`,
+      H.MAX_OUTPUT,
+    )
   },
 
   // ---- hot-news-fetch: multi-source news snapshot (RAG grounding corpus) ----

@@ -703,7 +703,13 @@ function replayExpensiveCall(sessionId, name, args) {
 }
 function rememberExpensiveCall(sessionId, name, args, result) {
   if (!sessionId || !EXPENSIVE_TOOLS.has(name)) return
-  if (typeof result !== 'string' || /^error/i.test(result)) return
+  // 失败结果绝不能进 replay 缓存（否则用户明确要求重试时被「刚刚执行过」挡住）。
+  // 这里拿到的是尚未归一化的原始工具输出，失败有 error:/tool error: 两种前缀，
+  // 以及 runner 以 0 退出但带 [exit code: N] 的形态，都要排除掉。
+  if (typeof result !== 'string') return
+  const head = result.trimStart()
+  if (/^(tool error:|error:)/i.test(head)) return
+  if (/\[exit code:\s*(?!0\b)\d+\]/.test(result)) return
   recentCalls.set(sessionId + '::' + callKey(name, args), { at: Date.now(), result })
   if (recentCalls.size > 300) recentCalls.delete(recentCalls.keys().next().value)
 }
@@ -1245,7 +1251,9 @@ async function handle(req, res) {
       if (outText.length > MAX_TOOL_RESULT_CHARS) {
         outText =
           outText.slice(0, MAX_TOOL_RESULT_CHARS) +
-          `\n…（结果过长已截断，共 ${outText.length} 字符；完整内容见上文给出的文件路径，不要为此再调用一次工具）`
+          `\n…（结果过长已截断，共 ${outText.length} 字符；完整内容在工具给出的文件路径上，` +
+          `需要细节时用 read-file 带 offset/limit 分页读取，禁止整份重读、也不要重复调用同一工具：` +
+          `整份会把下一轮请求撑到网关上限（HTTP 413），那一轮答复会直接丢失）`
       }
       const outcome = { result: outText }
       rememberExpensiveCall(callSession, toolName, toolArgs, String(text))

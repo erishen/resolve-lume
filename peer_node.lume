@@ -21,6 +21,20 @@
 // 自包含不跨树。import 路径相对本 .lume 文件所在目录(resolve-lume/)。
 import "lume-core/lib/peer.lume" as peer;
 
+// agent-httpd 会把 >64 KiB 的 POST body spool 到临时文件，此时 req.body 为
+// null。peer.verify 的 scope 含 body 原文，只读 req.body 会把合法的大请求
+// 当成空体验签 → bad signature。与 tsmhub-lume 的 api.req_body 同口径。
+func req_body(req) {
+  let b = get(req, "body", null);
+  if (b != null and len(str(b)) > 0) { return str(b); }
+  let p = get(req, "body_temp_path", null);
+  if (p != null and len(str(p)) > 0) {
+    let r = try(() => read_file(str(p)));
+    if (get(r, "err", null) == null) { return str(get(r, "ok", "")); }
+  }
+  return "";
+}
+
 // ── resolve.* 静态只读能力 ──────────────────────────────────────────────
 // 摘要纪律: 结果进对端 agent 的 LLM 上下文, 大 JSON 必须截断 —— 与
 // tsm-hub 只出统计、talentlens 裁 people 字段同口径。
@@ -147,8 +161,10 @@ func exec_submit(args) {
   let body = stringify(p);
   let hdrs = { "Content-Type": "application/json" };
   if (len(sidecar_token) > 0) { hdrs = put(hdrs, "x-sidecar-token", sidecar_token); }
+  // http_* 默认 max_bytes=16KiB；job 对象/日志超长会截断成非法 JSON，
+  // 被误报成「sidecar 不可达或响应非 JSON」。
   let r = http_post(sidecar_base + "/api/jobs",
-                    { timeout: 30, allow_private: true, headers: hdrs, body: body });
+                    { timeout: 30, max_bytes: 1048576, allow_private: true, headers: hdrs, body: body });
   let j = try(() => json(str(get(r, "body", ""))));
   if (j.err != null) {
     return { ok: false, error: "sidecar 不可达或响应非 JSON: " + str(get(r, "err", "")) };
@@ -170,7 +186,7 @@ func exec_status(args) {
   let hdrs = {};
   if (len(sidecar_token) > 0) { hdrs = put(hdrs, "x-sidecar-token", sidecar_token); }
   let r = http_get(sidecar_base + "/api/jobs/" + job_id,
-                   { timeout: 5, allow_private: true, headers: hdrs });
+                   { timeout: 5, max_bytes: 1048576, allow_private: true, headers: hdrs });
   let j = try(() => json(str(get(r, "body", ""))));
   if (j.err != null) {
     return { ok: false, error: "sidecar 不可达或响应非 JSON: " + str(get(r, "err", "")) };
@@ -276,7 +292,7 @@ get "/peer/tools", (req) => {
 };
 
 post "/peer/invoke", (req) => {
-  let body = str(get(req, "body", ""));
+  let body = req_body(req);
   let v = peer.verify(req, "POST", "POST " + peer.path_only(req.path) + "\n" + body);
   if (!get(v, "ok", false)) {
     return { ok: false, unauthorized: true, error: get(v, "error", "") };

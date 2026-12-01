@@ -26,6 +26,10 @@
 #   9) agent-httpd agent.c：把 per-request tools 白名单从「只过滤 schema」升级成
 #      执行层硬边界（dispatch / salvage / nudge 三处统一过滤），并让「工具跑完后
 #      正文里复述工具调用行」不再触发续推循环（2026-11-12 审计）。
+#  10) agent-httpd agent.c：工具结果进模型上下文的硬上限（AGENT_TOOL_RESULT_MAX，
+#      默认 6000B，UTF-8 安全截断 + 可读标记）。原因：结果会整段落进下一轮请求体，
+#      免费档「chat」链路对超大请求回 HTTP 413，那一轮答复直接丢失（2026-12-01 实录：
+#      pse-review 写完 20KB 周报，模型回读同一文件，用户等到的是 413 而非报告）。
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -119,6 +123,42 @@ fi
 # 缺了它，pin 任务只是提示——全局 g_tools 仍可被正文打捞的调用名穿透执行。
 if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
   python3 "$ROOT/deploy/patch_agent_httpd_tool_scope.py" \
+    "$ROOT/agent-httpd/src/agent/agent.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/agent.c 不存在（先 make vendor）"
+fi
+
+# ---- 10) agent-httpd: 工具结果进模型上下文的硬上限（防免费网关 413） ----------
+# 工具结果会整段落进下一轮请求体。免费档「chat」链路上一个 20KB 的 read 就能把
+# 请求撑到上游回 413，而那一轮通常是「拿到结果后写给用户看」的唯一一轮：报告已经
+# 落盘，用户却什么都看不到（2026-12-01 实录）。截断 + 让模型分页读取，比事后重试省。
+# 排在最后：锚点是 3/5/7/8/9 全部改完后的 agent.c 文本。
+if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_tool_result_cap.py" \
+    "$ROOT/agent-httpd/src/agent/agent.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/agent.c 不存在（先 make vendor）"
+fi
+
+# ---- 11) agent-httpd: 413 不再直接判死，按配额窗口重试（同 429 待遇） -------
+# 免费档链路对「超预算的请求」回 413（是按分钟窗口的容量限制，不是请求本身错），
+# 但 agent_retryable 只给 429/5xx/400 重试，第一个 413 就把整轮打死——哪怕这一轮
+# 正是拿到报告后写给用户看的那一轮。重试期间退避 15s/40s 跨过窗口，
+# 下一次多半被 llm-router 换到另一个供应商。
+if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_413_retry.py" \
+    "$ROOT/agent-httpd/src/agent/agent.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/agent.c 不存在（先 make vendor）"
+fi
+
+# ---- 12) agent-httpd: 413 兜底换模型（AGENT_FALLBACK_MODEL） ----------------
+# 免费档链路对请求体的上限约 20KB，而「86 个工具 schema」单独就 42KB、一份报告
+# 级工具结果也会撞线：同一份请求体重试三次都是 413（2026-12-01 抓包复现），
+# 因为容量是按模型算的，不是按等待时间算的。于是 413 时换兜底模型再跑一轮，
+# 内容一个字不丢；不撞线就完全不花钱。
+if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_413_fallback_model.py" \
     "$ROOT/agent-httpd/src/agent/agent.c"
 else
   echo "[patch] 跳过：agent-httpd/src/agent/agent.c 不存在（先 make vendor）"
