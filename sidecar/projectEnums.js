@@ -11,8 +11,9 @@
 //   article-validate/publish/archive
 //                          = queued projects + historical projects that still
 //                            have an article body on disk (legacy, resolve-lume…)
-// Historical entries are only kept while their file exists, so an entry can
-// never become a phantom the tools cannot act on.
+// Historical entries are only kept while their file exists (in either the
+// pending articles/pse/{zh,en} tree or the archived articles/{zh,en} tree), so
+// an entry can never become a phantom the tools cannot act on.
 //
 // `node sidecar/projectEnums.js` rewrites the enums in place; the contract test
 // fails when the file drifts, and points at `make sync-enums`.
@@ -39,10 +40,15 @@ function keyFromFilename(name) {
   return KEY.test(key) ? key : ''
 }
 
+// 正文有两个合法位置：待发布区 articles/pse/{zh,en}，归档区 articles/{zh,en}。
+// 曾只扫后者，导致仍在待发布区的 lume-showcase 被当成「没有正文的历史项目」
+// 从 validate/publish/archive 枚举里误删（2026-11-30 实况）。
+const ARTICLE_DIRS = ['zh', 'en', 'pse/zh', 'pse/en']
+
 function articleKeys(root) {
   const out = new Set()
-  for (const lang of ['zh', 'en']) {
-    const dir = path.join(root, lang)
+  for (const rel of ARTICLE_DIRS) {
+    const dir = path.join(root, rel)
     let names = []
     try {
       names = fs.readdirSync(dir)
