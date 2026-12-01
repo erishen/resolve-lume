@@ -163,3 +163,14 @@ if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
 else
   echo "[patch] 跳过：agent-httpd/src/agent/agent.c 不存在（先 make vendor）"
 fi
+
+# ---- 13) agent-httpd: thinking 模型需要回传 reasoning_content ---------------
+# 413 兜底换到 deepseek 后，下一轮直接 400（thinking 模式要求把上一轮 assistant
+# 的 reasoning_content 带回来）；而免费链路反过来把该字段判为「不支持」。所以
+# 只对 deepseek 类模型补一个空字段：两边都实测过（2026-12-01）。
+if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_reasoning_echo.py" \
+    "$ROOT/agent-httpd/src/agent/agent.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/agent.c 不存在（先 make vendor）"
+fi
