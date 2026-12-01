@@ -39,6 +39,13 @@ services:
       # 实测会顶满 60s 并报 "upstream timeout"，那一轮结果直接丢失。容器部署
       # 必须把这个 knob 透进去，否则只能吃默认值。
       LLM_TIMEOUT: "${LLM_TIMEOUT:-60}"
+      # 单个工具结果进入模型上下文的上限（字节，UTF-8 安全截断）。免费档「chat」
+      # 链路对超大请求体回 HTTP 413，那一轮答复会整轮丢失；超限即截断并留下
+      # 「用 offset/limit 分页」的标记，让模型只拿够写答复的部分。
+      AGENT_TOOL_RESULT_MAX: "${AGENT_TOOL_RESULT_MAX:-6000}"
+      # 兜底模型：请求体被免费档链路判为过大（HTTP 413）时，下一轮换这个模型再试，
+      # 内容一个字都不丢（容量是按模型算的，不是按请求体）。留空=不兜底，只重试。
+      AGENT_FALLBACK_MODEL: "${AGENT_FALLBACK_MODEL:-}"
       LLM_SYSTEM_EXTRA: "${LLM_SYSTEM_EXTRA:-}"
       # 最小模型白名单：聊天 UI 能下发的模型名必须在此列（逗号/空格分隔）。
       # 留空=不限制。C 后端仅校验「前端 override」，LLM_MODEL 兜底不受限。
