@@ -425,11 +425,14 @@
             "description": "Project key from crewai-pse projects.json (read live on every call, so newly discovered projects appear immediately). Omit it (call WITHOUT `project`) to get the candidate list; once the user picks one, pass project=<key> to write that single article. Never guess or invent a project name.",
             "enum": [
               "alva-e2e",
+              "cicdkit-lume",
               "nsbp-lume",
               "nsbp-shop-e2e",
+              "oscar-paypal-lume",
               "rag-platform",
               "solo-chat",
-              "tax-agent-platform"
+              "tax-agent-platform",
+              "tsmhub-lume"
             ]
           },
           "publish": {
@@ -662,15 +665,18 @@
             "description": "Project key from crewai-pse projects.json（每次调用实时读取，新加入队列的项目会即时出现）。不传 project 会列出当前清单供用户选择；用户指定后传 project=<项目名>（编号只用于展示：归档/发布会因集合变化而前移，不接受编号，请按清单把数字翻成项目名）。",
             "enum": [
               "alva-e2e",
+              "cicdkit-lume",
               "legacy",
               "lume-qt",
               "lume-showcase",
               "nsbp-lume",
               "nsbp-shop-e2e",
+              "oscar-paypal-lume",
               "rag-platform",
               "resolve-lume",
               "solo-chat",
-              "tax-agent-platform"
+              "tax-agent-platform",
+              "tsmhub-lume"
             ]
           },
           "confirm": {
@@ -695,15 +701,18 @@
             "description": "Project key from crewai-pse projects.json（每次调用实时读取，新加入队列的项目会即时出现）。不传 project 会列出当前清单供用户选择；用户指定后传 project=<项目名>（编号只用于展示：归档/发布会因集合变化而前移，不接受编号，请按清单把数字翻成项目名）。",
             "enum": [
               "alva-e2e",
+              "cicdkit-lume",
               "legacy",
               "lume-qt",
               "lume-showcase",
               "nsbp-lume",
               "nsbp-shop-e2e",
+              "oscar-paypal-lume",
               "rag-platform",
               "resolve-lume",
               "solo-chat",
-              "tax-agent-platform"
+              "tax-agent-platform",
+              "tsmhub-lume"
             ]
           },
           "confirm": {
@@ -728,15 +737,18 @@
             "description": "Project key from crewai-pse projects.json（每次调用实时读取，新加入队列的项目会即时出现）。不传 project 会列出当前清单供用户选择；用户指定后传 project=<项目名>（编号只用于展示：归档/发布会因集合变化而前移，不接受编号，请按清单把数字翻成项目名）。",
             "enum": [
               "alva-e2e",
+              "cicdkit-lume",
               "legacy",
               "lume-qt",
               "lume-showcase",
               "nsbp-lume",
               "nsbp-shop-e2e",
+              "oscar-paypal-lume",
               "rag-platform",
               "resolve-lume",
               "solo-chat",
-              "tax-agent-platform"
+              "tax-agent-platform",
+              "tsmhub-lume"
             ]
           },
           "confirm": {
