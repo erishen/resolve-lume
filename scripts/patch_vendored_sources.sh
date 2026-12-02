@@ -185,3 +185,43 @@ if [ -f "$ROOT/agent-httpd/src/agent/tools.c" ]; then
 else
   echo "[patch] 跳过：agent-httpd/src/agent/tools.c 不存在（先 make vendor）"
 fi
+
+# ---- 15) agent-httpd: MCP 握手被拒时退避重试（AGENT_MCP_RETRY） --------------
+# 5 个 HTTP MCP 服务共用一个会话上限（MCP_GW_MAX_SESSIONS）；后端每次重启都开
+# 新会话，旧会话没回收时 initialize 直接回 "gateway: too many sessions"。只握
+# 一次的话整个进程都没有 fs/git/fetch/memory/think（工具从 79 静默掉到 47）。
+if [ -f "$ROOT/agent-httpd/src/agent/mcp.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_mcp_handshake_retry.py" \
+    "$ROOT/agent-httpd/src/agent/mcp.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/mcp.c 不存在（先 make vendor）"
+fi
+
+# ---- 16) agent-httpd: 预算不足时降级描述而不是删工具（AGENT_TOOLS_COMPACT） --
+# 79 个工具全注册后，general 的 26 项 allow-list 全量 schema 要 19,259B；
+# 10KB 预算直接把 git/fetch/make/capabilities/article-write 全裁掉 = 模型看不到
+# 就等于没这个能力。改成：装不下时把描述裁到 96 字节（参数照留），再装不下才丢。
+if [ -f "$ROOT/agent-httpd/src/agent/tools.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_tools_compact.py" \
+    "$ROOT/agent-httpd/src/agent/tools.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/tools.c 不存在（先 make vendor）"
+fi
+
+# ---- 17) agent-httpd: 每次请求打一行 schema 发射量（AGENT_TOOLS_LOG） --------
+# 两次"工具用不了"（预算裁掉 / MCP 没注册）只能靠抓包区分，加一行日志省掉代理。
+if [ -f "$ROOT/agent-httpd/src/agent/tools.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_tools_emit_log.py" \
+    "$ROOT/agent-httpd/src/agent/tools.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/tools.c 不存在（先 make vendor）"
+fi
+
+# ---- 18) agent-httpd: 白名单里查不到的名字打日志（AGENT_TOOLS_DEBUG） --------
+# 精确 strcmp 匹配，改名/前缀错/对应 MCP 服务没起来都会静默少一个工具。
+if [ -f "$ROOT/agent-httpd/src/agent/tools.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_tools_debug.py" \
+    "$ROOT/agent-httpd/src/agent/tools.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/tools.c 不存在（先 make vendor）"
+fi

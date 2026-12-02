@@ -591,10 +591,14 @@ const GENERAL_TOOLS = [
   // publishing / browsing / housekeeping
   'sidecar__article-write', 'sidecar__browser-open', 'sidecar__capabilities',
   'sidecar__make', 'fetch__fetch_url',
-  // version control + diagnostics, if the budget still has room
-  'git__git_status', 'git__git_diff', 'git__git_log',
+  // version control + diagnostics. Only git_status rides along: git_diff/git_log
+  // carry 1.1-1.5KB of schema each (mostly commit/path params) and nobody needs
+  // them in a general chat, while their cost pushes the whole request into the
+  // zone where the free tier starts answering 429/413 (measured 2026-12-02:
+  // 26 tools = 12.6KB schema / 21.3KB body; dropping those three brings it back
+  // under 10KB schema / ~17KB body).
+  'git__git_status',
   'sidecar__system-info', 'sidecar__analyze-dir', 'sidecar__dev-stats',
-  'think__sequentialthinking',
 ]
 
 // Build the task catalog fresh from disk. Cheap (a handful of small files) and
