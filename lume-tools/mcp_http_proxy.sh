@@ -22,7 +22,6 @@ if [ -z "$URL" ]; then
 fi
 
 WORK="$(mktemp -d 2>/dev/null)" || exit 1
-trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 SID_FILE="$WORK/sidfile"
 PAYLOAD="$WORK/payload.json"
 HDR="$WORK/hdr.txt"
@@ -37,6 +36,28 @@ dbg() {
   printf '[%s pid=%s %s] %s\n' "$(date '+%H:%M:%S')" "$$" "$URL" "$*" >> "$DBG_LOG" 2>/dev/null || true
 }
 dbg "start"
+
+# 退出时必须主动 DELETE 关会话：网关默认只允许 4 个并发会话
+# （MCP_GW_MAX_SESSIONS），而后端每次重启都会开新会话；不发 DELETE 的话旧
+# 会话要等 MCP_GW_IDLE_TTL_SEC（默认 600s）才回收，后端重启几次就会撞上
+# "gateway: too many sessions"，5 个 HTTP MCP 服务全部握手失败、工具静默消失。
+close_session() {
+  sid="$(cat "$SID_FILE" 2>/dev/null || true)"
+  [ -z "$sid" ] && return 0
+  dbg "delete session $sid"
+  curl -sS --max-time 5 -o /dev/null -X DELETE "$URL" \
+    -H "mcp-session-id: $sid" >/dev/null 2>&1 || true
+}
+cleanup() {
+  close_session
+  rm -rf "$WORK"
+}
+# 分开挂：EXIT 里清理会话与临时目录；被 TERM/INT 打断时先清理再退出，
+# 否则清理后主循环还在跑，会把临时目录已经删掉这件事变成一串误导性的报错。
+trap 'cleanup' EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+trap 'cleanup; exit 129' HUP
 
 # 把当前一行发给上游，响应头落 $HDR、响应体落 $BODY。
 do_post() {
