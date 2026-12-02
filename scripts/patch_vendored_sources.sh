@@ -225,3 +225,22 @@ if [ -f "$ROOT/agent-httpd/src/agent/tools.c" ]; then
 else
   echo "[patch] 跳过：agent-httpd/src/agent/tools.c 不存在（先 make vendor）"
 fi
+
+# ---- 19) agent-httpd: 单请求内工具输出总量预算（AGENT_HISTORY_TOOL_BUDGET） ----
+# AGENT_TOOL_RESULT_MAX 只管单条结果，messages 是跨轮追加的：5 轮通用任务会带着
+# 11KB 历史工具输出 + 4KB system + 4.5KB schema，21.5KB 起就随机撞 413/429。
+# 超出 AGENT_HISTORY_TOOL_MAX（默认 10000）之后的旧结果压成一行提示，最新的仍全留。
+if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_history_budget.py" \
+    "$ROOT/agent-httpd/src/agent/agent.c"
+else
+  echo "[patch] 跳过：agent-httpd/src/agent/agent.c 不存在（先 make vendor）"
+fi
+
+# ---- 20) agent-httpd: 429 用尽后借用兜底模型再试一次（AGENT_429_FALLBACK） ----
+# 413 已会切模型，429 不会：三次 15s/40s 退避后直接丢掉整轮答复。免费档配额是
+# 按模型算的，换个模型等于换一份额度，比把用户的问题扔掉强。
+if [ -f "$ROOT/agent-httpd/src/agent/agent.c" ]; then
+  python3 "$ROOT/deploy/patch_agent_httpd_429_fallback.py" \
+    "$ROOT/agent-httpd/src/agent/agent.c"
+fi

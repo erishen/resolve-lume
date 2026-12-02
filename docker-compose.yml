@@ -49,6 +49,7 @@ services:
       # 一次请求里允许携带的工具 schema 字节上限（按 tools 白名单顺序截取，
       # 超出部分不暴露但依旧可按名调用）。免费档整体约 20KB，schema 是最大头。
       AGENT_TOOLS_MAX_BYTES: "${AGENT_TOOLS_MAX_BYTES:-12000}"
+      AGENT_HISTORY_TOOL_MAX: "${AGENT_HISTORY_TOOL_MAX:-10000}"
       AGENT_TOOLS_DEBUG: "${AGENT_TOOLS_DEBUG:-}"
       LLM_SYSTEM_EXTRA: "${LLM_SYSTEM_EXTRA:-}"
       # 最小模型白名单：聊天 UI 能下发的模型名必须在此列（逗号/空格分隔）。
