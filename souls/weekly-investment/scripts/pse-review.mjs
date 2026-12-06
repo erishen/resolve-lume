@@ -86,7 +86,7 @@ function dotenvValue(key) {
   }
 }
 
-// 模型/凭据统一收编进 tsm-hub 网关（对应 autogen-pse 的 make review-agnes / review-deepseek）：
+// 模型/凭据统一收编进本地网关（对应 autogen-pse 的 make review-agnes / review-deepseek）：
 //  所有分支都经网关（ROUTER_BASE_URL，默认 http://localhost:9070/v1）+ 网关 key（ROUTER_API_KEY），
 //  不再直连任何厂商 API。key 统一由网关管理，且能吃到网关的 failover 兜底：
 //  - router（默认、免费）：走网关场景路由（默认 "fast"，agnes→sensenova 自动 failover、429 限流降级）。
@@ -352,7 +352,7 @@ runServer({
           provider: {
             type: 'string',
             enum: ['router', 'agnes', 'deepseek'],
-            description: "模型来源：router（默认，免费，走 tsm-hub 网关 fast 场景路由，agnres→sensenova 自动 failover）；agnes（免费，经 tsm-hub 网关 agnes-2.0-flash 精确路由，含兜底，抽风率较直连更低）；deepseek（付费、稳定，约 ¥0.1–1/次，经 tsm-hub 网关 deepseek-v4-flash 路由含 sensenova 同模型兜底，需先在 autogen-pse/.env 启用 PSE_ALLOW_PAID=1（一次性审批））。默认按 PSE_REVIEW_PROVIDER 环境变量，缺省 'router'（免费）。",
+            description: "模型来源：router（默认，免费，走本地网关 fast 场景路由，agnres→sensenova 自动 failover）；agnes（免费，经本地网关 agnes-2.0-flash 精确路由，含兜底，抽风率较直连更低）；deepseek（付费、稳定，约 ¥0.1–1/次，经本地网关 deepseek-v4-flash 路由含 sensenova 同模型兜底，需先在 autogen-pse/.env 启用 PSE_ALLOW_PAID=1（一次性审批））。默认按 PSE_REVIEW_PROVIDER 环境变量，缺省 'router'（免费）。",
           },
         },
         required: [],

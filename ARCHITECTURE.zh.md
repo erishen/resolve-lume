@@ -24,7 +24,7 @@ flowchart LR
   SC[sidecar 宿主进程<br/>Node :3000<br/>127.0.0.1]
   BE[backend 容器<br/>agent-httpd C :8080<br/>发布 127.0.0.1:8080]
   LC[lume-core --mcp<br/>stdio 工具桥]
-  LLM[LLM 网关<br/>tsm-hub :19070 / OpenAI 兼容]
+  LLM[LLM 网关<br/>:19070 / OpenAI 兼容]
 
   B -->|HTTP| FE
   FE -->|"/api/*" host.docker.internal:3000| SC
@@ -42,13 +42,13 @@ flowchart LR
 | frontend 容器 | 容器内 `:80` | 静态托管 + 反向代理 |
 | sidecar（宿主）| `127.0.0.1:3000` | 网关 + 功能后端 |
 | backend 容器 | `127.0.0.1:8080` | AI 运行时（agent-httpd）|
-| LLM 网关 | 宿主 `:19070`（tsm-hub）| OpenAI 兼容 chat/completions |
+| LLM 网关 | 宿主 `:19070`（llm-router）| OpenAI 兼容 chat/completions |
 
 **跨边界说明**
 
 - `frontend → sidecar`：容器内经 `host.docker.internal:3000` 打宿主 loopback（macOS Docker Desktop / OrbStack 的 `host-gateway` 别名）。
 - `sidecar → backend`：宿主进程经 `127.0.0.1:8080` loopback 直接访问（backend 发布到宿主 loopback）。
-- `backend → LLM`：容器内经 `host.docker.internal` 访问跑在宿主的 LLM 网关（如 tsm-hub），由 `LLM_API_URL` 配置。
+- `backend → LLM`：容器内经 `host.docker.internal` 访问跑在宿主的 LLM 网关，由 `LLM_API_URL` 配置。
 
 ---
 
@@ -136,9 +136,9 @@ flowchart LR
 >
 > 端到端验证（2026-11-09，均经 backend `/react/api/tools/call`）：`sidecar__portfolio-check` 200（快照刷到 14:17）、`sidecar__pse-review` 200（257s，返回报告正文 + 绝对路径）、`sidecar__pse-review-latest` 200（取回最近周报）、`sidecar__csv-analyze` 200（83s，样例 CSV 出 HTML 报告）；带 `provider=deepseek` 且无付费意图的调用被闸门拒绝。
 
-### 3.5 peer / A2A 面 —— tsm-hub 作为只读能力节点
+### 3.5 peer / A2A 面 —— 宿主网关作为只读能力节点
 
-tsm-hub 侧新增了 A2A 面（`/.well-known/agent-card.json`、`/a2a`，以及需要签名的 `/peer/health`、`/peer/invoke`、`/peer/relay`），把「工具/技能/MCP/用量/provider 健康」以只读 capability 暴露给 lume 侧 agent。两侧端点：lume peer `127.0.0.1:18114`（节点名 `resolve-lume`）、tsm-hub `127.0.0.1:19070`（节点名 `tsm-hub`）。
+宿主网关侧新增了 A2A 面（`/.well-known/agent-card.json`、`/a2a`，以及需要签名的 `/peer/health`、`/peer/invoke`、`/peer/relay`），把「工具/技能/MCP/用量/provider 健康」以只读 capability 暴露给 lume 侧 agent。两侧端点：lume peer `127.0.0.1:18114`（节点名 `resolve-lume`）、网关 `127.0.0.1:19070`（节点名 `tsm-hub`）。
 
 签名走 derived 模式：`key_for(node)=hmac_sha256(PEER_ROOT,"peer:"+node)`，待签名串为 `node + "\n" + ts + "\n" + nonce + "\n" + scope`，GET 的 scope 为 `GET <path>`（不含 query）、POST 为 `POST <path> + "\n" + body`，query 参数 `node/ts/nonce/sig`，时间窗默认 120s；两侧 `PEER_ROOT` 必须同值（本项目两侧均为同一 16 字符根密钥）。
 
