@@ -176,6 +176,27 @@ export interface JobRecord {
   events: JobEvent[]
 }
 
+/** A detached tool job submitted by pse-task-start (async long pipelines). */
+export interface ToolJobView {
+  id: string
+  tool: string
+  status: JobStatus
+  args?: Record<string, unknown>
+  sessionId?: string
+  startedAt?: string
+  finishedAt?: string
+  result?: {
+    text?: string
+    zhPath?: string | null
+    enPath?: string | null
+    /** General labelled artifact paths (reports / drafts / articles). */
+    outputs?: { label: string; path: string }[] | null
+  } | null
+  error?: string | null
+  note?: string | null
+  eventCount?: number
+}
+
 /** One artifact file inside a job's workspace. */
 export interface JobFile {
   /** Relative path inside the workspace (e.g. "report.md", "out/data.json"). */

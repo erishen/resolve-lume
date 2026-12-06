@@ -1,4 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { fetchToolJob } from './api'
+import {
+  TOOL_JOB_START_NAME,
+  isTerminalToolJob,
+  parseToolJobId,
+  toolJobBadge,
+  toolJobPathLines,
+  toolJobPaths,
+  toolJobStatusText,
+} from './toolJobCard'
+import { extractMarkdownPaths } from './preview'
+import type { ToolJobView } from './types'
 
 interface ToolCallCardProps {
   name: string
@@ -62,6 +74,52 @@ function formatElapsed(ms: number): string {
   return m > 0 ? `${m}m${String(s).padStart(2, '0')}s` : `${s}s`
 }
 
+/**
+ * pse-task-start returns a jobId immediately; the artifact lands minutes later.
+ * Poll /api/tool-jobs here (inside the card) so both live chat and replayed
+ * history converge on the terminal state. The model never sleeps/polls — its
+ * 8 tool-round budget stays untouched.
+ */
+function useAsyncToolJob(name: string, result?: string) {
+  const jobId = name === TOOL_JOB_START_NAME ? parseToolJobId(result) : null
+  const [job, setJob] = useState<ToolJobView | null>(null)
+  const [pollError, setPollError] = useState('')
+  useEffect(() => {
+    setJob(null)
+    setPollError('')
+    if (!jobId) return
+    let stopped = false
+    let timer: number | undefined
+    const tick = async () => {
+      try {
+        const next = await fetchToolJob(jobId)
+        if (stopped) return
+        setPollError('')
+        if (!next) {
+          setPollError('任务记录不存在（sidecar 已重启或记录被清理）')
+          return
+        }
+        setJob(next)
+        if (isTerminalToolJob(next.status)) return
+      } catch (err) {
+        if (!stopped) setPollError(err instanceof Error ? err.message : String(err))
+      }
+      if (!stopped) timer = window.setTimeout(tick, 2000)
+    }
+    void tick()
+    return () => {
+      stopped = true
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [jobId])
+  return {
+    jobId,
+    job,
+    lines: toolJobPathLines(job),
+    status: toolJobStatusText(job, pollError),
+  }
+}
+
 /** Turn URLs in plain text into clickable links (open in new tab). */
 function linkify(text: string): ReactNode[] {
   const urlRegex = /(https?:\/\/[^\s<>"')\]]+)/g
@@ -114,26 +172,8 @@ function screenshotUrl(result?: string): string | null {
   return `/api/screenshots/${encodeURIComponent(file)}`
 }
 
-/**
- * Extract previewable .md file paths from a tool result.
- * Matches absolute paths under a known root (/workspace|/Users|/home|/tmp|/var|/opt|/usr|/etc)
- * and relative paths containing at least one "/" (e.g. sandbox/.../foo.md,
- * ./x.md, ../a/b.md) — the server resolves relatives against its cwd and serves
- * them if within fsRoots. URLs containing "://" are skipped. Keep in sync with
- * MessageList's extractMarkdownPaths.
- */
-function extractMarkdownPaths(result?: string): string[] {
-  if (!result) return []
-  const paths = new Set<string>()
-  const re = /((?:\/(?:workspace|Users|home|tmp|var|opt|usr|etc)|[A-Za-z0-9_.-]+)\/[^\s'"<>]*\.md)/g
-  let m
-  while ((m = re.exec(result)) !== null) {
-    const p = m[1]
-    if (p.includes('://')) continue
-    paths.add(p)
-  }
-  return [...paths]
-}
+// extractMarkdownPaths 已上移 preview.ts（与 MessageList 共用单一实现）。
+// 2026-12-06：加入 "~/" 形态支持——PSE 编排回复只写得出 ~/Workspace/.../x.md。
 
 /**
  * Composite tools (e.g. analyze-code-dir) run their work through *other*
@@ -180,6 +220,10 @@ export function ToolCallCard({
   const shot = screenshotUrl(result)
   const engineInfo = parseEngineInfo(result)
   const mdPaths = extractMarkdownPaths(result)
+  const asyncJob = useAsyncToolJob(name, result)
+  const jobBadge = asyncJob.jobId ? toolJobBadge(asyncJob.job?.status) : null
+  // Paths arrive with the terminal job state, not the synchronous tool result.
+  const allMdPaths = [...new Set([...mdPaths, ...toolJobPaths(asyncJob.job)])]
   const retryChoice = !!result && RETRY_CHOICE_RE.test(result)
   const displayResult =
     result?.replace(/^error:\s*/m, '').replace(/^PSE_RETRY_CHOICE\n?/m, '') ?? result
@@ -199,8 +243,8 @@ export function ToolCallCard({
         <span className="tool-head-right">
           {running && <span className="tool-duration">⏱ {formatElapsed(elapsedMs)}</span>}
           {durationLabel && <span className="tool-duration">{durationLabel}</span>}
-          <span className={`tool-badge tool-badge-${resolved}`}>
-            {awaitingApproval ? 'awaiting approval' : (decision ?? resolved)}
+          <span className={`tool-badge tool-badge-${jobBadge ?? resolved}`}>
+            {awaitingApproval ? 'awaiting approval' : (jobBadge ?? decision ?? resolved)}
           </span>
         </span>
       </div>
@@ -253,9 +297,27 @@ export function ToolCallCard({
       {result !== undefined && (
         <div className="tool-result">
           <div className="tool-label">result</div>
-          {mdPaths.length > 0 && onPreview && (
+          {asyncJob.jobId && (
+            <div className={`tool-job-block tool-job-${asyncJob.job?.status ?? 'pending'}`}>
+              <div className="tool-job-id">
+                后台任务 <code>{asyncJob.jobId}</code>
+              </div>
+              <div className={`tool-job-status tool-job-status-${asyncJob.status.kind}`}>
+                {asyncJob.status.text}
+              </div>
+              {asyncJob.lines.map((line) => (
+                <div className="tool-job-path" key={line.path}>
+                  {line.label}: {line.path}
+                </div>
+              ))}
+              {asyncJob.job?.note && asyncJob.job.status === 'succeeded' && (
+                <div className="tool-job-note">注意：{asyncJob.job.note}</div>
+              )}
+            </div>
+          )}
+          {allMdPaths.length > 0 && onPreview && (
             <div className="tool-file-links">
-              {mdPaths.map((p) => (
+              {allMdPaths.map((p) => (
                 <button
                   key={p}
                   className="btn btn-sm btn-preview"

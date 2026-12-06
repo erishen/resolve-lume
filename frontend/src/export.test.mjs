@@ -78,14 +78,17 @@ test('redactForExport drops the account name even on a short path', () => {
 })
 
 // A shared log must not carry the private workspace ROOT. The last-3 rule
-// alone leaves it in place: `/Users/<me>/Workspace/<my-repo>/frameworks/x`
+// alone leaves it in place: `/Users/<me>/Workspace/<host>/<my-repo>/frameworks/x`
 // became `…/<my-repo>/frameworks/x`, naming the private workspace the logs
-// came from. The workspace-root segment must be dropped as well.
+// came from. Both the explicit parent list and the generic uppercase-host
+// rule must drop that root segment.
 test('redactForExport drops the private workspace root segment', () => {
   const wsRoot = ['private', 'workspace', 'root'].join('-')
-  const out = redactForExport(`/Users/someone/Workspace/${wsRoot}/frameworks/crewai-pse`)
-  assert.ok(!out.includes(wsRoot), out)
-  assert.ok(out.endsWith('frameworks/crewai-pse'), out)
+  for (const host of ['code', 'ABC']) {
+    const out = redactForExport(`/Users/someone/Workspace/${host}/${wsRoot}/frameworks/crewai-pse`)
+    assert.ok(!out.includes(wsRoot), out)
+    assert.ok(out.endsWith('frameworks/crewai-pse'), out)
+  }
 })
 
 test('redactForExport keeps the tail of a non-workspace path intact', () => {

@@ -23,16 +23,20 @@ export function redactForExport(s: string): string {
   // prefix AND the account segment first, then cap the remaining tail.
   //
   // The last-3 rule alone still leaks the private workspace layout:
-  // `/Users/<me>/Workspace/<my-repo>/frameworks/crewai-pse` collapses to
+  // `/Users/<me>/Workspace/<host>/<my-repo>/frameworks/crewai-pse` collapses to
   // `…/<my-repo>/frameworks/crewai-pse` — and `<my-repo>` names the private
   // workspace the logs came from. So after taking the tail, drop its first
   // segment when that segment sits directly under a workspace-ish parent
-  // (Workspace / CNB / code / repos / …): that segment is the workspace
-  // ROOT, which is exactly the part a shared log must not carry.
+  // (Workspace / a private code host / code / repos / …): that segment is the
+  // workspace ROOT, which is exactly the part a shared log must not carry.
   const WS_ROOT_PARENTS = new Set([
-    'Workspace', 'workspace', 'CNB', 'cnblogs', 'code', 'Code', 'repos',
+    'Workspace', 'workspace', 'code', 'Code', 'repos',
     'repositories', 'Projects', 'projects', 'src', 'dev', 'work',
   ])
+  // Private code hosts are covered generically (short uppercase host acronyms)
+  // so no specific workspace/vendor name needs to be written into the source.
+  const isWorkspaceParent = (p: string): boolean =>
+    WS_ROOT_PARENTS.has(p) || /^[A-Z][A-Z0-9]{2,5}$/.test(p)
   const collapse = (m: string, sep: '/' | '\\'): string => {
     const parts = m.split(sep === '/' ? '/' : /[\\/]/).filter(Boolean)
     const userIdx = parts.findIndex((p) => p === 'Users' || p === 'home')
@@ -40,7 +44,7 @@ export function redactForExport(s: string): string {
     const shown = (tail.length ? tail : parts).slice(-3)
     // Index of shown[0] inside `parts`, so we can inspect its parent segment.
     const headIdx = parts.length - shown.length
-    if (shown.length > 1 && headIdx > 0 && WS_ROOT_PARENTS.has(parts[headIdx - 1])) {
+    if (shown.length > 1 && headIdx > 0 && isWorkspaceParent(parts[headIdx - 1])) {
       return `…${sep}${shown.slice(1).join(sep)}`
     }
     return `…${sep}${shown.join(sep)}`

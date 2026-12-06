@@ -1235,9 +1235,67 @@ body {
   background: var(--error-bg);
 }
 
-.tool-badge-pending {
+.tool-badge-pending,
+.tool-badge-running,
+.tool-badge-queued,
+.tool-badge-submitting {
   color: var(--pending);
   background: var(--pending-bg);
+}
+
+.tool-badge-done {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+
+.tool-badge-failed,
+.tool-badge-cancelled {
+  color: var(--error);
+  background: var(--error-bg);
+}
+
+/* Async tool job (pse-task-start): paths appear only at the terminal state. */
+.tool-job-block {
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.tool-job-id {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+
+.tool-job-id code {
+  color: var(--text);
+  background: var(--code-bg);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.tool-job-status {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tool-job-status-info { color: var(--pending); }
+.tool-job-status-ok { color: var(--ok); }
+.tool-job-status-error { color: var(--error); }
+
+.tool-job-path {
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  word-break: break-all;
+  margin-top: 4px;
+}
+
+.tool-job-note {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 4px;
 }
 
 .tool-args,

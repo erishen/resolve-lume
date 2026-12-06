@@ -10,6 +10,7 @@ import type {
   SessionMeta,
   SessionRecord,
   TaskInfo,
+  ToolJobView,
   ToolSchema,
   ToolScopeInfo,
 } from './types'
@@ -119,6 +120,25 @@ export async function fetchJobFiles(id: string): Promise<JobFile[]> {
 /** Delete a job record from the store. */
 export async function deleteJob(id: string): Promise<boolean> {
   const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  return res.ok
+}
+
+// ---- async tool jobs (pse-task-start / pse-task-status) ----
+
+/** Read a detached tool job's current state (paths only exist when succeeded). */
+export async function fetchToolJob(id: string): Promise<ToolJobView | null> {
+  const res = await fetch(`/api/tool-jobs/${encodeURIComponent(id)}`)
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`tool job request failed: ${res.status}`)
+  const data = (await res.json()) as { job?: ToolJobView }
+  return data.job ?? null
+}
+
+/** Cancel a detached tool job (SIGTERM to its process group). */
+export async function cancelToolJob(id: string): Promise<boolean> {
+  const res = await fetch(`/api/tool-jobs/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+  })
   return res.ok
 }
 
