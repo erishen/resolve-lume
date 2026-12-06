@@ -1041,6 +1041,88 @@
       },
       "server": "builtin",
       "needsApproval": true
+    },
+    {
+      "name": "pse-task-start",
+      "description": "Submit a LONG pipeline (>=1 min) as a BACKGROUND job: returns a jobId in milliseconds, never holds the tool call open. `tool` selects the pipeline; pass only that tool's required params (see below) — the sidecar rejects missing ones. After submitting END your turn: never sleep, poll or re-submit; when the user asks later (or the UI card updates) call pse-task-status with the exact jobId. Only a succeeded job may quote artifact paths verbatim. Required by tool: article-write/article-publish/article-archive -> project (pass the user's number verbatim, e.g. \"7\"); resume-tailor/interview-questions -> mode; crm-task -> task; hot-news -> topic; csv-analyze -> file; product-analyze -> product. Queue tools (build-juejin/juejin-draft/juejin-publish/wechat-draft/sf-pw-publish) take NO params and are serialized. All other tool-specific args (target, sources, platform, article, output, jd_text...) go inside `params`. publish=true and provider=deepseek are refused unless the user's CURRENT message explicitly asks to publish / pay.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "Long pipeline to run in the background.",
+            "enum": ["article-write", "pse-review", "resume-tailor", "interview-questions", "crm-task", "hot-news", "hot-news-fetch", "csv-analyze", "product-analyze", "portfolio-check", "dev-stats", "article-publish", "article-archive", "build-juejin", "juejin-draft", "juejin-publish", "wechat-draft", "sf-pw-publish", "hot-news-publish"],
+            "default": "article-write"
+          },
+          "project": {
+            "type": "string",
+            "description": "For article-write/article-publish/article-archive: project key or the user's 1-based number, e.g. \"7\". Pass the number verbatim; never translate it to a guessed name."
+          },
+          "mode": {
+            "type": "string",
+            "description": "For resume-tailor (customize|recommend) and interview-questions (generate|review); see the synchronous tool schema for the exact enum."
+          },
+          "task": {
+            "type": "string",
+            "description": "For crm-task: crm-qa | follow-up-draft | weekly-review."
+          },
+          "topic": {
+            "type": "string",
+            "description": "For hot-news: the hot topic to write about."
+          },
+          "product": {
+            "type": "string",
+            "description": "For product-analyze: product name or URL to research."
+          },
+          "file": {
+            "type": "string",
+            "description": "For csv-analyze: CSV file to analyze."
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "For article-archive only: true actually moves files; omit to list/preview."
+          },
+          "params": {
+            "type": "object",
+            "description": "Generic pass-through for any other tool-specific args: target (dev-stats), sources (hot-news-fetch), platform/article (hot-news-publish), output, jd_text, subject, limit, etc. Top-level params above take precedence."
+          },
+          "style": {
+            "type": "string",
+            "description": "article-write only: narrative style A-F; omit for auto rotation.",
+            "enum": ["A", "B", "C", "D", "E", "F"]
+          },
+          "provider": {
+            "type": "string",
+            "description": "\"free\" (default) or \"deepseek\" (paid, needs explicit current-message consent).",
+            "enum": ["free", "deepseek"],
+            "default": "free"
+          },
+          "publish": {
+            "type": "boolean",
+            "description": "article-write only: auto-publish after generation; refused unless the user explicitly asked to publish.",
+            "default": false
+          }
+        },
+        "required": []
+      },
+      "server": "builtin",
+      "needsApproval": false
+    },
+    {
+      "name": "pse-task-status",
+      "description": "Read the terminal or current state of a background job submitted by pse-task-start, using the EXACT jobId it returned. A running/queued job has NO artifact paths yet: say the task is still running, do not invent paths and do not resubmit. Only a succeeded result may be reported with its artifact paths copied verbatim (Chinese:/English: for articles, labelled outputs for reports); for failed/cancelled, relay the error verbatim and do not claim success.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Exact jobId returned by pse-task-start, e.g. tj_mn7xk2abc123."
+          }
+        },
+        "required": ["jobId"]
+      },
+      "server": "builtin",
+      "needsApproval": false
     }
   ]
 }

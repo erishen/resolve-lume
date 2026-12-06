@@ -72,6 +72,10 @@ const DEFAULT_ALLOW = [
   'write-file', 'shell', 'make', 'browser-open', 'browser-screenshot',
   'article-archive', 'hot-news-publish', 'build-juejin', 'juejin-draft',
   'juejin-publish', 'wechat-draft', 'sf-pw-publish',
+  // 2026-12-04: async long-task face. Submit returns milliseconds, the job
+  // keeps running detached; no more 870s bridge timeout losing a finished
+  // article. Same publish/paid gates as the synchronous article-write path.
+  'pse-task-start', 'pse-task-status',
 ]
 
 const args = process.argv.slice(2)
@@ -226,6 +230,13 @@ const DESC_OVERRIDE = {
     'Product/competitor analysis via 3-agent pipeline (report under sandbox/). req: product. Call DIRECTLY, never read files first.',
   'crm-task':
     'One personal-CRM pipeline: task in [crm-qa|follow-up-draft|weekly-review]. Needs CRM DB/API. Default FREE; deepseek PAID needs explicit OK.',
+  // 2026-12-04 async face: model used to time out on a 3-10 min synchronous
+  // call, then invent "已生成". Put "end turn, no polling" FIRST so the 148B
+  // bridge truncation cannot eat it.
+  'pse-task-start':
+    'ASYNC submit for LONG pipelines (article/analysis/publish, >=1 min): returns jobId in milliseconds. `tool` picks the pipeline; pass its REQUIRED params (article-write/article-publish/article-archive: project = user number verbatim e.g. 7; resume-tailor/interview-questions: mode; crm-task: task; hot-news: topic; csv-analyze: file; product-analyze: product; queue tools build-juejin/juejin-draft/juejin-publish/wechat-draft/sf-pw-publish: NO params, serialized; all other args go inside `params`). After submit END your turn: NEVER sleep, poll or re-submit; never claim artifacts exist while running. Later call pse-task-status with the exact jobId; only succeeded may quote paths verbatim. publish/deepseek refused unless the CURRENT message explicitly asks. Unknown required params: ask the user, never guess.',
+  'pse-task-status':
+    'Read a background job by the EXACT jobId from pse-task-start. Running/queued means NO artifact paths yet: say still running, never invent paths and never resubmit. Only succeeded may report paths verbatim (Chinese:/English: for articles, labelled outputs for other tools); failed/cancelled: relay the error verbatim, never claim success.',
 }
 
 function buildDesc(t) {

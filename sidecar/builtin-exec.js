@@ -712,6 +712,22 @@ const LOCAL = {
 // does not host them.
 Object.assign(LOCAL, BUSINESS)
 
+// Async long-task face. The bridge path is intercepted in server.js so the
+// chat sessionId can drive dedupe/gates; these implementations keep the
+// frontend tool panel and the consistency check honest (a schema without a
+// real handler trips checkToolChain and the sidecar refuses to boot).
+const toolJobs = require('./toolJobs')
+Object.assign(LOCAL, {
+  'pse-task-start': async (a) => {
+    const tool = String((a && a.tool) || 'article-write')
+    const args = { ...(a || {}) }
+    delete args.tool
+    const r = toolJobs.start({ tool, args, sessionId: String((a && a._lume_session) || 'panel') })
+    if (r.error) return `tool error: ${r.error}`
+    return toolJobs.describe(r.jobId)
+  },
+  'pse-task-status': async (a) => toolJobs.describe((a && a.jobId) || ''),
+})
 
 // Validate required params against the schema before executing.
 function checkRequired(name, args) {

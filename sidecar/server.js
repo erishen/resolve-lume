@@ -10,6 +10,7 @@
 // Zero external dependencies (Node built-ins only) so it runs without npm install.
 const http = require('http')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const { URL } = require('url')
 
@@ -32,6 +33,7 @@ const H = require('./business-helpers')
 const progress = require('./progress')
 const approval = require('./approval')
 const toolGuard = require('./toolGuard')
+const toolJobs = require('./toolJobs')
 const { buildAgentChatBody, hasExplicitPublishIntent, hasExplicitPaidIntent } = require('./chatBody')
 const { renderToolCatalog, enrichToolDescriptions } = require('./toolCatalog')
 const { matchTaskByMessage, resolveChatTask } = require('./taskMatch')
@@ -152,6 +154,19 @@ function realOrSelf(p) {
   }
 }
 const REAL_FS_ROOTS = FS_ROOTS.map(realOrSelf)
+// Expand a leading "~" against the sidecar's own HOME. The frontend preview
+// extraction now passes ~/... paths straight through (PSE 编排的最终回复只写
+// 得出这种形态), and path.resolve does NOT expand tilde — without this the
+// fs guard would 404 a perfectly valid home-rooted file.
+function expandHome(p) {
+  if (!p) return p
+  if (p === '~') return os.homedir()
+  if (p.startsWith('~/') || p.startsWith('~\\')) {
+    return path.join(os.homedir(), p.slice(2))
+  }
+  return p
+}
+
 function isInsideRoot(abs) {
   const real = realOrSelf(abs)
   return REAL_FS_ROOTS.some((r) => real === r || real.startsWith(r + path.sep))
@@ -166,7 +181,7 @@ function guardedFilePath(res, fp) {
     send(res, 400, { error: 'missing path' })
     return null
   }
-  const abs = path.resolve(fp)
+  const abs = path.resolve(expandHome(fp))
   if (!isInsideRoot(abs)) {
     send(res, 403, { error: 'path outside read roots' })
     return null
@@ -1118,6 +1133,72 @@ async function handle(req, res) {
     const agentBody = JSON.stringify({ name: toolName, args: toolArgs })
     return agent.proxySSE(req, res, 'POST', p, Buffer.from(agentBody))
   }
+  // ---- async tool jobs (long pipelines: never hold an MCP call open) ----
+  // Same security posture as /api/tool/run: token required above, and the
+  // bridge-facing /api/tools/call enforces the agent allowlist + side-effect
+  // gates before it ever reaches here.
+  if (p === '/api/tool-jobs' && method === 'GET') {
+    return send(res, 200, { jobs: toolJobs.list(q.get('sessionId')) })
+  }
+  if (p === '/api/tool-jobs' && method === 'POST') {
+    const body = await readBody(req)
+    const r = toolJobs.start({
+      tool: body.tool,
+      args: body.args || body.arguments || {},
+      sessionId: body.sessionId || '',
+    })
+    return send(res, r.error ? 400 : 200, r)
+  }
+  const tjMatch = p.match(/^\/api\/tool-jobs\/([^/]+)(\/stream|\/cancel|\/events)?$/)
+  if (tjMatch) {
+    const id = decodeURIComponent(tjMatch[1])
+    const sub = tjMatch[2]
+    const sid = q.get('sessionId')
+    if (!toolJobs.get(id, sid)) return send(res, 404, { error: 'tool job not found' })
+    if (!sub && method === 'GET') {
+      return send(res, 200, {
+        job: toolJobs.status(id, sid, Number(q.get('sinceSeq') || 0)),
+      })
+    }
+    if (sub === '/events' && method === 'GET') {
+      return send(res, 200, {
+        events: toolJobs.events(id, Number(q.get('sinceSeq') || 0), sid) || [],
+      })
+    }
+    if (sub === '/cancel' && method === 'POST') {
+      return send(res, 200, { job: toolJobs.cancel(id, sid) })
+    }
+    if (sub === '/stream' && method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      })
+      let lastSeq = Number(q.get('sinceSeq') || 0)
+      const snap = toolJobs.status(id, sid, 0)
+      res.write(`event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`)
+      const timer = setInterval(() => {
+        const cur = toolJobs.status(id, sid, lastSeq)
+        if (!cur) {
+          clearInterval(timer)
+          res.end()
+          return
+        }
+        for (const ev of cur.events) {
+          lastSeq = ev.seq
+          res.write(`event: tool-job\ndata: ${JSON.stringify(ev)}\n\n`)
+        }
+        if (cur.status === 'succeeded' || cur.status === 'failed' || cur.status === 'cancelled') {
+          clearInterval(timer)
+          res.end()
+        }
+      }, 400)
+      req.on('close', () => clearInterval(timer))
+      return
+    }
+  }
+
   if (p === '/api/tools' && method === 'GET') {
     return handleToolsList(res)
   }
@@ -1155,6 +1236,50 @@ async function handle(req, res) {
       if (!builtin.AGENT_TOOL_ALLOW.has(toolName)) {
         return send(res, 403, {
           error: `tool "${toolName}" is not exposed to the agent bridge; run it from the frontend tool panel (call capabilities for the full list)`,
+        })
+      }
+      // Async long tasks: submit in milliseconds, never hold the MCP call open
+      // for a 3-10 minute pipeline. The gates below are the SAME ones the
+      // synchronous article-write path uses — start is not a bypass.
+      if (toolName === 'pse-task-start' || toolName === 'pse-task-status') {
+        const realTool = String(toolArgs.tool || 'article-write')
+        const intentMsg = progress.chatUserMessageForSession(callSession)
+        // Gates must see the FLATTENED args: P4's `params` escape hatch can
+        // otherwise smuggle publish/provider/confirm past every check below.
+        const gateArgs = toolJobs.effectiveArgs(toolArgs)
+        if (toolName === 'pse-task-start') {
+          if (realTool === 'article-write' && gateArgs.publish === true &&
+              !hasExplicitPublishIntent(intentMsg)) {
+            return send(res, 200, { name: toolName, result:
+              'tool error: 发布是有外部副作用的动作，用户只选择了项目编号、并未明确要求发布，已拒绝 publish=true。' +
+              '请省略 publish 重新提交（文章照常生成）；只有用户当前消息明确说「发布 / 上线 / publish」才可传。' })
+          }
+          if (gateArgs.provider === 'deepseek' && !hasExplicitPaidIntent(intentMsg)) {
+            return send(res, 200, { name: toolName, result:
+              'tool error: provider="deepseek" 是付费档，用户当前消息没有明确要求付费模型，已拒绝。' +
+              '请省略 provider（默认免费档）重新提交。' })
+          }
+          if (builtin.needsApproval(realTool, gateArgs)) {
+            const ap = await approval.request(realTool, gateArgs, callSession)
+            if (ap.decision !== 'approve') {
+              return send(res, 200, { name: toolName, result:
+                `tool error: ${realTool} 需要人工批准，本次 decision=${ap.decision}，已拒绝提交。` +
+                '请向用户说明要做什么并等其批准，不要换参数绕过。' })
+            }
+          }
+          const startArgs = { ...toolArgs }
+          delete startArgs.tool
+          const r = toolJobs.start({ tool: realTool, args: startArgs, sessionId: callSession })
+          if (r.error) return send(res, 200, { name: toolName, result: `tool error: ${r.error}` })
+          return send(res, 200, {
+            name: toolName,
+            result: toolJobs.describe(r.jobId, callSession) +
+              '\n\n（任务在后台执行，本轮不要继续轮询；用户稍后询问时再用 pse-task-status 查询 jobId。）',
+          })
+        }
+        return send(res, 200, {
+          name: toolName,
+          result: toolJobs.describe(toolArgs.jobId, callSession),
         })
       }
       // Publishing is an EXTERNAL side effect. The model must not decide it on
@@ -1444,7 +1569,7 @@ async function handle(req, res) {
         })),
       })
     }
-    dir = path.resolve(requested)
+    dir = path.resolve(expandHome(requested))
     if (!isInsideRoot(dir)) return send(res, 403, { error: 'path outside read roots' })
     try {
       const parentDir = path.dirname(dir)
@@ -1874,6 +1999,14 @@ try {
   if (process.env.ALLOW_TOOL_DRIFT !== '1') process.exit(1)
 }
 seedMcpRegistry()
+// Wrapper processes are detached, so they outlive a sidecar restart. Settle
+// them from result.json or re-attach the monitor before we start serving.
+try {
+  const rec = toolJobs.recoverRunning()
+  console.log(`[sidecar] toolJob recovery: scanned=${rec.scanned} resumed=${rec.resumed.length} finalized=${rec.finalized.length} failed=${rec.failed.length}`)
+} catch (err) {
+  console.error(`[sidecar] toolJob recovery failed: ${err.message}`)
+}
 server.listen(PORT, HOST, () => {
   console.log(`[sidecar] listening on ${HOST}:${PORT}  agent=${AGENT_URL}  souls=${SOULS_DIR}`)
 })

@@ -86,3 +86,17 @@ test('every business soul pins tools; only PSE roles stay open', () => {
     assert.ok(fm.tools, `${id} has no tools: line (task runs on the full surface)`)
   }
 })
+
+test('article-write never claims success without absolute paths from the tool', () => {
+  // 2026-12-03: pipeline finished and wrote both files, but the lume bridge
+  // aborted at 870s, so the model got no result and still said "已生成";
+  // the second "7" was replayed from cache and its paths were ignored too.
+  for (const file of ['SOUL.md', 'SKILL.md']) {
+    const txt = fs.readFileSync(path.join(SOULS_DIR, 'article-write', file), 'utf8')
+    assert.match(txt, /未拿到产物路径/, `${file} must define the no-result reply`)
+    assert.match(txt, /严禁声称/, `${file} must forbid fabricating success`)
+    assert.match(txt, /逐字原样/, `${file} must require verbatim paths`)
+    assert.match(txt, /Chinese:/, `${file} must name the success marker`)
+    assert.match(txt, /刚刚已经执行过/, `${file} must explain replayed results`)
+  }
+})
