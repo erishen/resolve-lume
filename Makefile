@@ -277,8 +277,10 @@ test-gateway:
 #  - export: 会话 Markdown / 单条复制 / JSON / job 日志都不带出主目录与密钥
 #  - api:    SSE 断流有明确报错、POST 不自动重发、Stop 能中止工具流、job 流重连
 frontend-test:
+	@node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON frontend/src/preview.test.mjs
 	@node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON frontend/src/export.test.mjs
 	@node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON frontend/src/api.test.mjs
+	@node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON frontend/src/toolJobCard.test.mjs
 	@node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON frontend/examples.test.mjs
 	@node frontend/novnc-route.test.mjs
 	@node frontend/react-route.test.mjs
