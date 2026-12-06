@@ -80,7 +80,7 @@ services:
       # agent-httpd 的 MCP 客户端只支持 stdio（src/agent/mcp.c:125），且镜像
       # 不含 node/npx，所以 npx 型 server（fs/fetch/git/memory/think）统一经
       # lume-tools/mcp_http_proxy.sh 翻译：stdio 侧一行一个 JSON-RPC，脚本用
-      # 容器自带 curl 打到 tsm-hub 的 Streamable HTTP 桥（mcp-*:8000）。
+      # 容器自带 curl 打到网关 compose 的 Streamable HTTP 桥（mcp-*:8000）。
       - ./deploy/mcp-servers.backend.json:/app/.data/mcp-servers.json:ro
       # router 自动同步会向 .data/mcp-servers-router.json 注入 memory/think
       # 两个 npx server，同样会让 backend 卡死；用空 stub ro 覆盖之。
@@ -104,7 +104,7 @@ services:
     restart: unless-stopped
     networks:
       - default
-      # tsm-hub 的 mcp-* Streamable HTTP 桥（fs/fetch/git/memory/think）跑在这个
+      # 网关侧的 mcp-* Streamable HTTP 桥（fs/fetch/git/memory/think）跑在这个
       # 外部网络里，backend 必须入同一网络才能解析 mcp-fs / mcp-fetch 等主机名。
       - tsm-hub_default
 

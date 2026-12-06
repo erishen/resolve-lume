@@ -2091,6 +2091,6 @@ function scheduleMcpRefresh() {
 }
 scheduleMcpRefresh()
 // HTTP MCP bridges (mcp-fs/mcp-memory/mcp-think) are probed independently of the
-// stdio backfill above, since agent-httpd can't host them and they live on the
-// tsm-hub network.
+// stdio backfill above, since agent-httpd can't host them and they live on a
+// separate compose network created by the gateway repo.
 refreshHttpMcpServers()

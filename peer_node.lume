@@ -37,7 +37,7 @@ func req_body(req) {
 
 // ── resolve.* 静态只读能力 ──────────────────────────────────────────────
 // 摘要纪律: 结果进对端 agent 的 LLM 上下文, 大 JSON 必须截断 —— 与
-// tsm-hub 只出统计、talentlens 裁 people 字段同口径。
+// 网关侧只出统计、talentlens 裁 people 字段同口径。
 
 // 提取一行 frontmatter 里 "key: value" 的 value: 若该行以 key 开头, 去掉 "key:" 前缀并 trim。
 // Lume 的 replace 是全量替换, 但 "description:" 这类 token 一行只出现一次, 去前缀安全。

@@ -6,7 +6,7 @@
 # node/npx，所以 npx 型 MCP server（fs/git/fetch/memory/think）既拉不起来、
 # 也没法用 HTTP 直连。这个脚本把「stdio 侧的一行一个 JSON-RPC」翻译成
 # 「对 supergateway/mcp-bridge 的一次 POST」，把 SSE 响应再翻回 stdout，
-# 从而让 C 后端通过 stdio 用上 tsm-hub 里的 HTTP MCP 桥。
+# 从而让 C 后端通过 stdio 用上网关 compose 里的 HTTP MCP 桥。
 #
 # 用法：mcp_http_proxy.sh <upstream-url>
 #   例：sh /app/lume-tools/mcp_http_proxy.sh http://mcp-fs:8000/mcp

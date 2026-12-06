@@ -58,8 +58,8 @@ function buildRunEnv(provider) {
   const env = { ...process.env }
   if (provider === 'deepseek') {
     // Route through the llm-router gateway (same base_url/key as free branch)
-    // and force the deepseek-v4-flash exact route. Non-streaming only: tsm-hub
-    // does not pass Accept-Encoding through, so zstd SSE corrupts on read.
+    // and force the deepseek-v4-flash exact route. Non-streaming only: the
+    // gateway does not pass Accept-Encoding through, so zstd SSE corrupts on read.
     env.OPENAI_MODEL = 'deepseek-v4-flash'
     env.PSE_MODEL_STREAM = 'false'
   } else {

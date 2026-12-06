@@ -738,7 +738,7 @@ export function buildExamples(
   all.push(...ARTICLE_OPS_EXAMPLES)
 
   // 付费 DeepSeek 版深度复盘卡：与 pse-review 免费卡（provider 缺省 free）并存，
-  // 显式传 provider='deepseek' —— 经 tsm-hub 网关 deepseek-v4-flash 精确路由
+  // 显式传 provider='deepseek' —— 经本地网关 deepseek-v4-flash 精确路由
   // （DeepSeek 主路 + sensenova 同模型兜底），付费、触发审批、质量更高。
   // tool='pse-review' 让 investment / deep-review 两个任务固定时都能看到它。
   const PSE_REVIEW_PAID_EXAMPLES: ExampleItem[] = [
@@ -746,7 +746,7 @@ export function buildExamples(
       id: 'pse-review-deepseek',
       title: '深度投资复盘（付费 DeepSeek）',
       prompt:
-        "帮我做一份深度投资复盘：调用 pse-review 工具并显式传 provider='deepseek'（付费 DeepSeek 模型，会触发审批，跑经 tsm-hub 网关、质量更高），用 PSE 多智能体流水线生成深度周报。可先用 portfolio-check 刷新持仓快照，完成后汇报报告路径与核心结论。",
+        "帮我做一份深度投资复盘：调用 pse-review 工具并显式传 provider='deepseek'（付费 DeepSeek 模型，会触发审批，跑经本地网关、质量更高），用 PSE 多智能体流水线生成深度周报。可先用 portfolio-check 刷新持仓快照，完成后汇报报告路径与核心结论。",
       category: 'invest',
       tool: 'pse-review',
     },
