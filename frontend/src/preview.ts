@@ -51,3 +51,74 @@ export function isIframePreview(p: string): boolean {
     return false
   }
 }
+
+/**
+ * Extract previewable .md file paths from arbitrary text (message body or tool
+ * result). Single source of truth for MessageList + ToolCallCard (previously
+ * copy-pasted with drifting regexes — 2026-12-06 incident: a PSE 编排回复只写
+ * 得出 `~/Workspace/…/weekly_review_20261206.md`，旧正则的绝对路径白名单没有
+ * `~`，只能截出一段伪相对路径，而伪相对路径的解析依赖 toolResults，编排回复
+ * 恰恰没有 → 预览按钮整条链路失效）。
+ *
+ * Matches three shapes:
+ *  - absolute paths under a known root (/workspace|/Users|/home|/tmp|/var|/opt|/usr|/etc)
+ *  - home-rooted paths starting with "~/" — the sidecar expands "~" against its
+ *    own HOME before the fs guard runs
+ *  - relative paths containing at least one "/" (e.g. sandbox/.../foo.md,
+ *    ./x.md, ../a/b.md) — resolved via toolResults below, or dropped
+ * Excludes bare cross-links like /pse/zh/... and any URL containing "://".
+ */
+export function extractMarkdownPaths(text: string): string[] {
+  const paths = new Set<string>()
+  const re =
+    /((?:\/(?:workspace|app|Users|home|tmp|var|opt|usr|etc)|[A-Za-z0-9_.-]+|~)\/[^\s'"<>]*\.md)/g
+  let m
+  while ((m = re.exec(text)) !== null) {
+    const p = m[1]
+    if (p.includes('://')) continue
+    // Inside a URL the match starts AFTER the scheme (https://x.y/a.md captures
+    // "x.y/a.md", file://x/y.md captures "x/y.md") — the '://' check above never
+    // sees it. A "//" immediately before the match is the authority marker.
+    if (m.index >= 2 && text.slice(m.index - 2, m.index) === '//') continue
+    paths.add(p)
+  }
+  return [...paths]
+}
+
+/**
+ * 提取消息正文里可预览的 .md 路径。模型回复里可能用相对路径（如
+ * `tasks/hot-news/articles/x.md`），后端按 cwd 解析会失败；这里用同一条消息里
+ * 工具结果的**绝对路径**按文件名做匹配替换，匹配不到的相对路径直接丢弃。
+ * `~/...` 形态视同绝对路径直接放行（sidecar 会展开 HOME），不依赖 toolResults。
+ * 按文件名去重：~ 形态与工具结果里的 /Users/... 形态指向同一文件时只留先到的。
+ */
+export function extractPreviewMdPaths(
+  content: string,
+  toolResults: (string | undefined)[],
+): string[] {
+  const candidates = extractMarkdownPaths(content)
+  const absByBase = new Map<string, string>()
+  for (const r of toolResults) {
+    if (!r) continue
+    for (const p of extractMarkdownPaths(r)) {
+      if (p.startsWith('/')) absByBase.set(p.split('/').pop() ?? '', p)
+    }
+  }
+  const out = new Set<string>()
+  const seenBase = new Set<string>()
+  const tryAdd = (p: string) => {
+    const base = p.split('/').pop() ?? ''
+    if (seenBase.has(base)) return
+    seenBase.add(base)
+    out.add(p)
+  }
+  for (const p of candidates) {
+    if (p.startsWith('/') || p.startsWith('~/')) {
+      tryAdd(p)
+    } else {
+      const abs = absByBase.get(p.split('/').pop() ?? '')
+      if (abs) tryAdd(abs)
+    }
+  }
+  return [...out]
+}

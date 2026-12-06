@@ -6,33 +6,13 @@ import { CATEGORY_LABELS, CATEGORY_ORDER, type ExampleCategory, type ExampleItem
 import { NEXT_STEP_EXAMPLES } from './examples'
 import { ToolCallCard } from './ToolCallCard'
 import { assistantToMarkdown, copyToClipboard } from './export'
-import { previewLabel } from './preview'
+import { extractPreviewMdPaths, previewLabel } from './preview'
 
 /**
- * Extract previewable .md file paths from message text.
- *
- * Matches two shapes so the web UI can offer a "preview" button:
- *  - absolute paths under a known root (/workspace|/Users|/home|/tmp|/var|/opt|/usr|/etc)
- *  - relative paths containing at least one "/" (e.g. sandbox/.../foo.md,
- *    ./x.md, ../a/b.md) — the server resolves them against its cwd and serves
- *    them if within fsRoots.
- * This deliberately excludes bare cross-links like /pse/zh/... (leading "/" but
- * not a real filesystem root) and any URL containing "://" (the backend sandbox
- * would reject non-filesystem paths). Keep in sync with ToolCallCard's
- * extractMarkdownPaths.
+ * Extract previewable .md file paths from message text — moved to preview.ts
+ * (extractMarkdownPaths / extractPreviewMdPaths, single source of truth shared
+ * with ToolCallCard). 2026-12-06 incident note lives with the implementation.
  */
-function extractMarkdownPaths(text: string): string[] {
-  const paths = new Set<string>()
-  const re =
-    /((?:\/(?:workspace|app|Users|home|tmp|var|opt|usr|etc)|[A-Za-z0-9_.-]+)\/[^\s'"<>]*\.md)/g
-  let m
-  while ((m = re.exec(text)) !== null) {
-    const p = m[1]
-    if (p.includes('://')) continue
-    paths.add(p)
-  }
-  return [...paths]
-}
 
 /**
  * Extract local http(s) preview URLs (e.g. csv-analyze's report server at
@@ -48,31 +28,7 @@ function extractPreviewUrls(text: string): string[] {
   return [...out]
 }
 
-/**
- * 提取消息正文里可预览的 .md 路径。模型回复里可能用相对路径（如
- * `tasks/hot-news/articles/x.md`），后端按 cwd 解析会失败；这里用同一条消息里
- * 工具结果的**绝对路径**按文件名做匹配替换，匹配不到的相对路径直接丢弃。
- */
-function extractPreviewPaths(content: string, toolResults: (string | undefined)[]): string[] {
-  const candidates = extractMarkdownPaths(content)
-  const absByBase = new Map<string, string>()
-  for (const r of toolResults) {
-    if (!r) continue
-    for (const p of extractMarkdownPaths(r)) {
-      if (p.startsWith('/')) absByBase.set(p.split('/').pop() ?? '', p)
-    }
-  }
-  const out = new Set<string>()
-  for (const p of candidates) {
-    if (p.startsWith('/')) {
-      out.add(p)
-    } else {
-      const abs = absByBase.get(p.split('/').pop() ?? '')
-      if (abs) out.add(abs)
-    }
-  }
-  return [...out]
-}
+// extractPreviewPaths 的实现已上移 preview.ts（extractPreviewMdPaths）。
 
 type GroupedExamples = Record<ExampleCategory, ExampleItem[]>
 
@@ -348,7 +304,7 @@ export function MessageList({
                 (() => {
                   const results = (m.toolCalls ?? []).map((tc) => tc.result)
                   const previews = [
-                    ...extractPreviewPaths(m.content, results),
+                    ...extractPreviewMdPaths(m.content, results),
                     ...extractPreviewUrls(`${m.content}\n${results.join('\n')}`),
                   ]
                   return previews.length > 0 ? (
