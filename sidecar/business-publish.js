@@ -222,6 +222,50 @@ function loadPendingPublishKeys() {
     : []
 }
 
+// 「已发布」真值表：projects-published.json（有 erishen.cn 发布链接/wp_id 的登记表，
+// 由 publish 流程回写）。用它而非 wp_id frontmatter 判定发布态——erishen.cn 404 的下架文
+// 不在该表（如 legacy：有历史 wp_id 但已下架、不在表内），符合「404 不算已发布」口径。
+// 口径决策见 2026-12-21：归档须先逐篇确认已发布到 erishen.cn。
+function loadPublishedKeys() {
+  const creai = crewaiPseDir()
+  return creai
+    ? new Set(loadJsonKeys(path.join(creai, 'tasks', 'project-articles', 'projects-published.json')))
+    : new Set()
+}
+
+// 「待归档」= 已发布 ∩ 正文仍在 pse/（archive.py 真正能搬动的）。
+// 未发布的 pse 稿（wp=missing）不该出现在这里——它们的下一步是发布，不是归档。
+// 这正是上一轮批量误归档的根因修复：旧 loadArchivableKeys 只看 pse 有正文，
+// 会把未发布稿列为可归档，诱导过早归档。注意：validate 仍用全集 loadArchivableKeys
+// （发布前本就要校验未发布稿），只有 archive 走这个收窄口径。
+function loadArchiveReadyKeys() {
+  const published = loadPublishedKeys()
+  return loadArchivableKeys().filter((k) => published.has(k))
+}
+
+// 取项目对应文章的人类可读标题：按 key（连字符规范名）还原下划线 slug，依次在
+// 待归档区(pse/zh、pse/en)与已归档区(zh、en)找 frontmatter `title:`。找不到返回 ''
+// （如 article-publish 的待写队列项目可能还没有正文）。让清单显示「文章名称」而非
+// 只有项目 key —— 否则用户/agent 看到 `nsbp-shop-e2e` 不知道是哪篇。
+function articleTitle(key) {
+  const wp = process.env.WORDPRESS_TOOLS_DIR
+  if (!wp || !key) return ''
+  const slug = String(key).replace(/-/g, '_')
+  const candDirs = ['pse/zh', 'pse/en', 'zh', 'en']
+  const candNames = [`${slug}-zh.md`, `${slug}-en.md`, `${slug}.md`, `${key}-zh.md`]
+  for (const d of candDirs) {
+    for (const n of candNames) {
+      let head = ''
+      try { head = fs.readFileSync(path.join(wp, 'articles', d, n), 'utf8').slice(0, 4096) } catch { continue }
+      const fm = /^---[\s\S]*?---/.exec(head)
+      if (!fm) continue
+      const t = /^title:[ \t]*(.+?)[ \t]*$/m.exec(fm[0])
+      if (t) { const v = t[1].replace(/^["']|["']$/g, '').trim(); if (v) return v }
+    }
+  }
+  return ''
+}
+
 // spawnCapture failure shape: `error: <tool> exited with code <c>\n<last-500>`.
 // Pull the exit code and the pure output tail out of that envelope.
 function exitOf(errStr) {
@@ -271,8 +315,10 @@ async function runCrewaiPublishTask(name, def, args) {
     const listKeys =
       name === 'article-publish'
         ? loadPendingPublishKeys()
-        : name === 'article-archive' || name === 'article-validate'
-        ? loadArchivableKeys()   // validate.py 只读 articles/pse/{zh,en}，已归档项目校验必然缺文件
+        : name === 'article-archive'
+        ? loadArchiveReadyKeys()   // 只列「已发布 ∩ 正文仍在 pse」——未发布稿不该归档
+        : name === 'article-validate'
+        ? loadArchivableKeys()   // validate.py 只读 articles/pse/{zh,en}，发布前校验未发布稿，仍用全集
         : projectKeys
     const label =
       name === 'article-archive'
@@ -284,7 +330,7 @@ async function runCrewaiPublishTask(name, def, args) {
         : '可用'
     if (listKeys.length === 0) {
       return name === 'article-archive'
-        ? 'error: 当前没有待归档的文章（articles/pse/{zh,en} 为空）。'
+        ? 'error: 当前没有待归档的文章。注意：归档只针对「已发布到 erishen.cn 但正文仍卡在 articles/pse/」的项目；未发布（wp=missing）的 pse 稿应先发布、再归档，不在本清单内。'
         : name === 'article-validate'
         ? 'error: 当前没有待校验的文章（articles/pse/{zh,en} 为空）。'
         : name === 'article-publish'
@@ -301,7 +347,10 @@ async function runCrewaiPublishTask(name, def, args) {
     return (
       `(清单模式：未指定 project) ${label}项目如下` +
       ` —— 编号只供人阅读，${name} 不接受编号：\n` +
-      listKeys.map((k, i) => `${i + 1}. ${k}`).join('\n') +
+      listKeys.map((k, i) => {
+        const t = articleTitle(k)
+        return `${i + 1}. ${k}${t ? ` — ${t}` : ''}`
+      }).join('\n') +
       howTo
     )
   }
@@ -313,6 +362,17 @@ async function runCrewaiPublishTask(name, def, args) {
   // 每次只能处理一篇：拒绝逗号/空白分隔的多项目。
   if (/[,\s]/.test(project)) {
     return `error: ${name} 每次只能处理一篇文章（一个 project）。收到 "${project}" 疑似含多个项目；请只传单个 project，需要多篇时分别调用本工具。`
+  }
+
+  // 归档前置门槛（2026-12-21）：只有「已发布到 erishen.cn」的项目才可归档。
+  // 未发布（不在 projects-published.json）→ 拒绝，防止过早归档（把正文从 pse 搬走、
+  // 绕过「先发布再归档」顺序）。这是清单收窄之外的执行兜底。
+  if (name === 'article-archive' && !loadPublishedKeys().has(project)) {
+    return (
+      `error: "${project}" 尚未发布到 erishen.cn（不在 projects-published.json），不能归档。\n` +
+      `归档的语义是「发布后把正文从 articles/pse 搬入 articles」；未发布稿的下一步是 article-publish，不是 article-archive。\n` +
+      `若确认已发布，请先核 erishen.cn 是否在线（404=下架，不算已发布），并确认它已登记进 projects-published.json。`
+    )
   }
 
   const CREWAI_PSE = crewaiPseDir()

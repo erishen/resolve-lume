@@ -31,6 +31,17 @@ fs.writeFileSync(
     'nsbp-shop-e2e': {},
   })
 )
+// 2026-12-21 发布门槛：清单与按名预览都要求「已发布」。本测试关注编号契约，
+// 故把 pse/ 里有正文的 4 项登记为已发布，使列表/预览照常，编号拒绝逻辑仍被测到。
+fs.writeFileSync(
+  path.join(pse, 'tasks', 'project-articles', 'projects-published.json'),
+  JSON.stringify({
+    'solo-chat': { link: 'x' },
+    'legacy': { link: 'y' },
+    'lume-a2a': { link: 'z' },
+    'resolve-lume': { link: 'w' },
+  })
+)
 const zh = path.join(wp, 'articles', 'pse', 'zh')
 fs.mkdirSync(zh, { recursive: true })
 for (const slug of ['solo_chat', 'legacy', 'lume_a2a', 'resolve_lume']) {
