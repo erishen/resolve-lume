@@ -1,7 +1,7 @@
 ---
 name: article-write
 description: 用 crewai-pse 三角色流水线（Planner/Specialist/Evaluator）为 projects.json 里的某一个项目生成中英双语技术文章，并自动落盘到文章目录。当用户说「写一篇技术文章」「生成 XX 项目的文章」「帮我把 alva-e2e 写成文章」时使用；若未指定项目，先列出候选让用户选一个。
-triggers: 文章, 写作, 博客, 技术文章, 稿子, 发布, wordpress, 双语, 中英, 草稿, 投稿, 写一篇
+triggers: 文章, 写作, 博客, 技术文章, 稿子, 发布, wordpress, 双语, 中英, 草稿, 投稿, 写一篇, 归档
 tools: sidecar__read-file, sidecar__write-file, sidecar__shell, sidecar__skill-run, sidecar__article-discover, sidecar__article-write, sidecar__article-validate, sidecar__article-publish, sidecar__article-archive, sidecar__build-juejin, sidecar__juejin-draft, sidecar__juejin-publish, sidecar__wechat-draft, sidecar__sf-pw-publish, sidecar__pick-post
 ---
 
@@ -34,6 +34,14 @@ tools: sidecar__read-file, sidecar__write-file, sidecar__shell, sidecar__skill-r
 - 不要自行把编号翻译成项目名：编号用的是 projects.json 的插入顺序，工具的 `project` 枚举是字母序，两套顺序并不一致，按枚举去猜会串项目。
 
 若用户回的是项目名（如「lume-qt」），直接 `project="lume-qt"` 即可。
+
+## 归档 / 发布未点名时（先调清单，别空问）
+
+用户说「归档一篇 / 发布一篇文章」但**没给项目名**时：
+
+- **先不带 `project` 调用 `article-archive`（或 `article-publish`）**，工具会返回候选清单；把清单原样呈现给用户选一个，**不要凭空问「哪一篇」却不先调工具**（这是实际发生过的空转）。
+- `article-archive` 有发布门槛：清单只列「已发布到 erishen.cn 但正文仍卡在 `pse/`」的项目。若返回 `当前没有待归档的文章`，如实转达——那些 `pse/` 稿是 **未发布**，下一步是 `article-publish`，不是归档；**绝不能绕过门槛**去手动 shell/搬文件。
+- **编号处理与 article-write 不同**：`article-archive` / `article-publish` 是写操作，工具**不接受编号**（清单编号只给人看）。用户回「3」时，按你刚呈现的那份清单把编号**翻成项目名**再传 `project=<项目名>`，不要把「3」原样透传（写工具会拒编号）。
 
 ## 注意
 
