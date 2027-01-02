@@ -73,7 +73,8 @@ const PREPARE_TIMEOUT_MS = 180_000
 const RUN_TIMEOUT_MS = 1_800_000
 const MAX_OUTPUT = 48 * 1024
 // run.py 结束时打印的产物路径标记。
-const REVIEW_SAVED_RE = /Review 已保存 →\s*(\S+)/
+// run.py 在 2027-01 起会带运行号：「Review 已保存（run <id>）→ <path>」；两种格式都要认
+const REVIEW_SAVED_RE = /Review 已保存[^→\n]*→\s*(\S+)/
 
 // 从 autogen-pse/.env 读取键值（忽略注释/空行），失败返回 undefined。
 function dotenvValue(key) {
