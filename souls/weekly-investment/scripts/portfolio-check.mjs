@@ -61,9 +61,27 @@ function safeIsDir(p) {
   }
 }
 
+// 基金层风控项目（quant/stock-algo-lume）：向上找 quant/stock-algo-lume（特征：scripts/fund_weekly.py），
+// 也可用环境变量 LUME_DIR 显式指定。找不到时跳过热控刷新，不阻断体检。
+function findLume() {
+  if (process.env.LUME_DIR) return process.env.LUME_DIR
+  let dir = HERE
+  for (let i = 0; i < 14; i++) {
+    const cand = join(dir, 'quant', 'stock-algo-lume')
+    if (fs.existsSync(join(cand, 'scripts', 'fund_weekly.py'))) return cand
+    const up = dirname(dir)
+    if (up === dir) break
+    dir = up
+  }
+  return ''
+}
+
 const ASSET_LENS = findAssetLens()
+const LUME = findLume()
 // 每个 make 步骤在冷缓存时可能很慢，留足余量。
 const STEP_TIMEOUT_MS = 300_000
+// lume 的 make fund-weekly 要联网抓 NAV（44 只基金带间隔）再跑 8 个脚本，实测约 15 秒，留足余量。
+const LUME_TIMEOUT_MS = 300_000
 const STEP_MAX_BUFFER = 16 * 1024 * 1024
 // 年化收益超过该值(%)视为异常（短周期暴利被年化所致，非真实可持续收益）。
 const ANNUAL_RETURN_CAP = 10000
@@ -94,6 +112,33 @@ async function portfolioCheck() {
       const detail = (e.stderr ?? e.stdout ?? e.message ?? String(e)) || ''
       return `error: portfolio-check 在 make ${step} 阶段失败 — ${truncate(detail, 800)}`
     }
+  }
+
+  // 基金层风控摘要（lume，只含百分比）：刷新失败只告警、不阻断体检——
+  // 周报的「基金层风控与规则动作（lume）」段会照实写「数据缺失/过期」。
+  if (LUME) {
+    logs.push('', `🔄 lume make fund-weekly（${LUME}）...`)
+    try {
+      const { stdout, stderr } = await execFileAsync('make', ['fund-weekly'], {
+        cwd: LUME,
+        timeout: LUME_TIMEOUT_MS,
+        maxBuffer: STEP_MAX_BUFFER,
+        env: process.env,
+      })
+      const lines = `${stdout}\n${stderr}`
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => /^fund_weekly:|^\s*\[(triggered|conditional_only|ok|no_data)\]|^⚠️|^❌/.test(l))
+      logs.push('基金层风控摘要已刷新：www/fund_weekly.json（只含百分比，不含金额）')
+      for (const l of lines.slice(0, 10)) logs.push(`  ${l}`)
+    } catch (e) {
+      const detail = (e.stderr ?? e.stdout ?? e.message ?? String(e)) || ''
+      logs.push(
+        `⚠️ lume 基金风控刷新失败（不阻断体检；周报会标注「基金层风控数据过期/缺失」）— ${truncate(detail, 400)}`,
+      )
+    }
+  } else {
+    logs.push('', '⚠️ 未找到 quant/stock-algo-lume（或设置 LUME_DIR），跳过基金层风控刷新；周报将标注基金层风控缺失。')
   }
 
   logs.push('', '## 体检结论')
@@ -166,8 +211,9 @@ runServer({
       name: 'portfolio-check',
       description:
         '投资前数据体检：在 asset-lens 项目里依次执行 make calculate / make analyze / make compare，' +
-        '刷新本地持仓快照并扫描异常（如年化收益率为天文数字、产品级离群值、内置风险提示），返回体检结论。' +
-        '作为 weekly-investment 技能的前置检查，确认数据无误后再做投资复盘。只读、无副作用。',
+        '刷新本地持仓快照并扫描异常（如年化收益率为天文数字、产品级离群值、内置风险提示）；' +
+        '并在 quant/stock-algo-lume 执行 make fund-weekly 刷新基金层风控摘要（只含百分比，供周报的规则动作段），' +
+        '返回体检结论。作为 weekly-investment 技能的前置检查，确认数据无误后再做投资复盘。',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
         return portfolioCheck()
